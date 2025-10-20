@@ -1,51 +1,61 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import LoginPage from './components/LoginPage';
 import HomePage from './components/HomePage';
 import AuthModal from './components/AuthModal';
+import { auth } from './components/src/config/firebase';
+import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
 
-// Simulated User type for authentication feature
+// App-level simplified User type used by UI components
 export interface User {
   name: string;
   email: string;
   picture: string;
 }
 
+const firebaseToAppUser = (u: FirebaseUser | null): User | null => {
+  if (!u) return null;
+  const email = u.email || '';
+  const name = email ? email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'User';
+  return {
+    name,
+    email,
+    picture: `https://api.dicebear.com/8.x/avataaars/svg?seed=${email || u.uid}`,
+  };
+}
+
 const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  const handleLogin = () => {
-    // This function is now responsible for opening the modal, typically for Google sign-in simulation
-    setIsAuthModalOpen(true);
-  };
-  
-  const handleSignIn = (email: string) => {
-    // In a real app, this would involve token exchange.
-    // Here, we'll create a user profile from the email.
-    const name = email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
-    setUser({
-      name: name,
-      email: email,
-      picture: `https://api.dicebear.com/8.x/avataaars/svg?seed=${email}`,
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseToAppUser(firebaseUser));
+      // Close modal if user signs in
+      if (firebaseUser) setIsAuthModalOpen(false);
     });
-    setIsAuthModalOpen(false); // Close modal on successful sign-in
-  };
+    return () => unsub();
+  }, []);
 
-  const handleLogout = () => {
-    setUser(null);
+  const handleLogin = () => setIsAuthModalOpen(true);
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+    } catch (e) {
+      console.warn('Sign out failed', e);
+    }
   };
 
   return (
     <>
       {!user ? (
-        <LoginPage onLogin={handleLogin} onSignIn={handleSignIn} />
+        <LoginPage onLogin={handleLogin} />
       ) : (
         <HomePage user={user} onLogout={handleLogout} />
       )}
       <AuthModal 
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
-        onSignIn={handleSignIn}
       />
     </>
   );

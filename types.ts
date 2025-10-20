@@ -61,6 +61,12 @@ export interface DailyLog {
   junkFoodFrequency: JUNK_FOOD_FREQUENCY;
 }
 
+// Firestore record for DailyLog (includes optional id and userId)
+export interface DailyLogRecord extends DailyLog {
+  id?: string;
+  userId?: string;
+}
+
 export enum PCOD_RISK {
     LOW = 'Low',
     MEDIUM = 'Medium',

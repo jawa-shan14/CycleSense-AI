@@ -19,20 +19,16 @@ const GoogleLogo = () => (
 
 interface LoginPageProps {
     onLogin: () => void;
-    onSignIn: (email: string) => void;
 }
 
-const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onSignIn }) => {
+const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
 
     const handleEmailSignIn = (e: React.FormEvent) => {
         e.preventDefault();
-        if (email && password) {
-            onSignIn(email);
-        } else {
-            alert('Please enter both email and password.');
-        }
+        // Open the auth modal where users can sign in or register using Firebase
+        onLogin();
     };
 
     return (

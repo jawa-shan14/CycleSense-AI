@@ -102,6 +102,15 @@ const HomePage: React.FC<HomePageProps> = ({ user, onLogout }) => {
         mealPlan: mealPlanResult,
       };
 
+      // Persist the log to Firestore and attach current user's uid if available
+      try {
+        const { saveDailyLogForCurrentUser } = await import('../services/dataService');
+        // Save a lightweight record (include userId and date/day)
+        saveDailyLogForCurrentUser({ ...log, ...metrics, date: log.date });
+      } catch (e) {
+        console.warn('Could not persist daily log:', e);
+      }
+
       setTodaysRecommendation({
         insight: insightResult,
         recommendations: recommendationsResult,
@@ -114,9 +123,10 @@ const HomePage: React.FC<HomePageProps> = ({ user, onLogout }) => {
       setSelectedDate(newHistoricalEntry.date);
 
       setActiveTab('Recommended for Today');
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      setError('Failed to get insights from AI. Please check your API key and try again.');
+      const msg = e?.message || 'Failed to get insights from AI. Please check your API key and try again.';
+      setError(msg);
     } finally {
       setIsLoading(false);
     }

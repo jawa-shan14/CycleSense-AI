@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { auth } from './src/config/firebase';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 
 const GoogleLogo = () => (
     <svg className="h-6 w-6" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -12,19 +14,29 @@ const GoogleLogo = () => (
 interface AuthModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSignIn: (email: string) => void;
 }
 
-const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSignIn }) => {
+const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [isRegister, setIsRegister] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     if (!isOpen) return null;
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (email && password) {
-            onSignIn(email);
+        setError(null);
+        try {
+            if (isRegister) {
+                await createUserWithEmailAndPassword(auth, email, password);
+            } else {
+                await signInWithEmailAndPassword(auth, email, password);
+            }
+            // onAuthStateChanged in App.tsx will update UI
+            onClose();
+        } catch (err: any) {
+            setError(err?.message || 'Authentication failed.');
         }
     }
 
@@ -70,10 +82,16 @@ const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSignIn }) => {
                             </a>
                         </div>
                     </div>
+                    {error && <div className="text-sm text-red-600">{error}</div>}
                     <div className="pt-2">
                          <button type="submit" className="w-full px-6 py-3 text-sm font-bold text-white bg-gradient-to-r from-brand-primary to-fuchsia-500 rounded-lg hover:opacity-90 transition-opacity focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-primary">
-                             Sign In
+                             {isRegister ? 'Create account' : 'Sign In'}
                          </button>
+                    </div>
+                    <div className="text-center text-sm mt-2">
+                        <button type="button" onClick={() => setIsRegister(!isRegister)} className="text-brand-primary underline">
+                            {isRegister ? 'Have an account? Sign in' : "Don't have an account? Create one"}
+                        </button>
                     </div>
                  </form>
                  <p className="text-xs text-gray-400 mt-8">

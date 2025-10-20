@@ -2,22 +2,52 @@ import { GoogleGenAI } from "@google/genai";
 import { DailyLog, HealthMetrics } from "../types";
 import { RECOMMENDATION_EXAMPLES } from './recommendation_examples';
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
+const API_KEY = (process.env.VITE_GEMINI_API_KEY as string) || (process.env.API_KEY as string) || (process.env.GEMINI_API_KEY as string) || '';
+
+const SHOULD_MOCK = (process.env.VITE_USE_AI_MOCK === 'true') || !API_KEY || process.env.NODE_ENV === 'test';
+
+const mockInsight = (log: DailyLog, metrics: HealthMetrics) => {
+    return `Your current score is ${metrics.healthScore}/100. The combination of ${log.stressLevel}/10 stress and ${log.sleepDuration} hours of sleep could be affecting your skin and energy; try a short wind-down routine before bed to support recovery.`;
+};
+
+const mockRecommendation = (log: DailyLog, metrics: HealthMetrics) => {
+    return `Try adding 10-15 minutes of relaxation before bed and increase water intake to ${Math.max(2, Math.ceil(log.waterIntake))}L. Small consistent changes often have big impact.`;
+};
+
+const mockMealPlan = (log: DailyLog) => {
+    return `- Breakfast: Oatmeal with berries and nuts. (Sustained energy)
+- Lunch: Quinoa salad with chickpeas and mixed vegetables. (Protein + fiber)
+- Dinner: Baked salmon or tofu with roasted veggies. (Omega-3s and vitamins)`;
+};
+
+const createAiClient = () => {
+    if (!API_KEY) {
+        throw new Error([
+            'Missing API key for Gemini/GenAI. Set your API key and restart the dev server.',
+            'Checklist:',
+            '- Create an API key in Google Cloud (Generative Language API) and enable the API for your project.',
+            "- For Vite dev, add a .env file with VITE_GEMINI_API_KEY=your_key OR set the environment variable before starting Vite.",
+            "  e.g. in PowerShell: $Env:GEMINI_API_KEY='your_key_here'; npm run dev",
+            "- Alternatively, set VITE_GEMINI_API_KEY in .env and restart the dev server.",
+        ].join('\n'));
+    }
+    return new GoogleGenAI({ apiKey: API_KEY });
+};
 
 function createSummary(log: DailyLog, metrics: HealthMetrics): string {
-    return `
-    - Hair Texture: ${log.hairTexture}
-    - Nail Condition: ${log.nailCondition}
-    - Skin Health: ${log.skinHealth}
-    - Stress Level: ${log.stressLevel}/10
-    - Sleep Hours: ${log.sleepDuration}
-    - Water Intake: ${log.waterIntake} Litres
-    - Exercise: ${log.exerciseDuration} minutes
-    - Menstrual Cycle Regularity: ${log.cycleRegularity}
-    - Diet: ${log.dietType} with ${log.junkFoodFrequency} junk food consumption.
-    - Calculated Health Score: ${metrics.healthScore}/100
-    - Estimated PCOD Risk: ${metrics.pcodRisk}
-    `;
+    return [
+        `Hair Texture: ${log.hairTexture}`,
+        `Nail Condition: ${log.nailCondition}`,
+        `Skin Health: ${log.skinHealth}`,
+        `Stress Level: ${log.stressLevel}/10`,
+        `Sleep Hours: ${log.sleepDuration}`,
+        `Water Intake: ${log.waterIntake} Litres`,
+        `Exercise: ${log.exerciseDuration} minutes`,
+        `Menstrual Cycle Regularity: ${log.cycleRegularity}`,
+        `Diet: ${log.dietType} with ${log.junkFoodFrequency} junk food consumption.`,
+        `Calculated Health Score: ${metrics.healthScore}/100`,
+        `Estimated PCOD Risk: ${metrics.pcodRisk}`,
+    ].join('\n');
 }
 
 export async function getDailyInsight(log: DailyLog, metrics: HealthMetrics): Promise<string> {
@@ -41,16 +71,29 @@ export async function getDailyInsight(log: DailyLog, metrics: HealthMetrics): Pr
     **Insight:**
     `;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        temperature: 0.5,
-        maxOutputTokens: 150,
-      }
-    });
-
-    return response.text?.trim() ?? '';
+                if (SHOULD_MOCK) return mockInsight(log, metrics);
+                try {
+                        const ai = createAiClient();
+                        const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: prompt,
+            config: {
+                temperature: 0.5,
+                maxOutputTokens: 150,
+            }
+                        });
+                                        return response.text?.trim() ?? '';
+                } catch (err: any) {
+                        const raw = err?.message || JSON.stringify(err);
+                        // If the error indicates an invalid API key, fall back to mock but log a warning
+                        if (raw && raw.includes('API_KEY_INVALID')) {
+                                console.warn('Gemini API key invalid — falling back to mock responses. Full error:', raw);
+                                return mockInsight(log, metrics);
+                        }
+                        const message = raw || 'AI request failed';
+                        const help = '\n\nHelpful tips: verify your API key is correct and enabled for the Generative Language API. If you are running locally, ensure the key is present in the environment used to start Vite.';
+                        throw new Error(`AI insight generation failed: ${message}${help}`);
+                }
 }
 
 export async function getRecommendations(log: DailyLog, metrics: HealthMetrics): Promise<string> {
@@ -82,16 +125,27 @@ ${ex.recommendation}
     **Recommendation:**
     `;
 
-    const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt,
-        config: {
-            temperature: 0.7,
-            maxOutputTokens: 200,
+        if (SHOULD_MOCK) return mockRecommendation(log, metrics);
+        try {
+            const ai = createAiClient();
+            const response = await ai.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: prompt,
+                config: {
+                    temperature: 0.7,
+                    maxOutputTokens: 200,
+                }
+            });
+            return response.text?.trim() ?? '';
+        } catch (err: any) {
+            const raw = err?.message || JSON.stringify(err);
+            if (raw && raw.includes('API_KEY_INVALID')) {
+                console.warn('Gemini API key invalid — falling back to mock responses. Full error:', raw);
+                return mockRecommendation(log, metrics);
+            }
+            const message = raw || String(err) || 'AI request failed';
+            throw new Error(`AI recommendation generation failed: ${message}`);
         }
-    });
-    
-    return response.text?.trim() ?? '';
 }
 
 export async function getMealRecommendations(log: DailyLog, metrics: HealthMetrics): Promise<string> {
@@ -114,14 +168,25 @@ export async function getMealRecommendations(log: DailyLog, metrics: HealthMetri
     Meal Plan Suggestion:
     `;
 
-    const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt,
-        config: {
-            temperature: 0.8,
-            maxOutputTokens: 300,
+        if (SHOULD_MOCK) return mockMealPlan(log);
+        try {
+            const ai = createAiClient();
+            const response = await ai.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: prompt,
+                config: {
+                    temperature: 0.8,
+                    maxOutputTokens: 300,
+                }
+            });
+            return response.text?.trim() ?? '';
+        } catch (err: any) {
+            const raw = err?.message || JSON.stringify(err);
+            if (raw && raw.includes('API_KEY_INVALID')) {
+                console.warn('Gemini API key invalid — falling back to mock responses. Full error:', raw);
+                return mockMealPlan(log);
+            }
+            const message = raw || String(err) || 'AI request failed';
+            throw new Error(`AI meal plan generation failed: ${message}`);
         }
-    });
-
-    return response.text?.trim() ?? '';
 }

@@ -1,38 +1,80 @@
 
-import { DUMMY_DATA } from '../constants';
-import { DailyLog } from '../types';
+import { collection, query, where, getDocs, addDoc, doc, getDoc, orderBy, limit } from 'firebase/firestore';
+import { db, auth } from '../components/src/config/firebase';
+import { DailyLogRecord } from '../types';
 
 /**
- * In a real application, the HealthData type would match the BigQuery table schema.
- * For this app, we'll use the existing DailyLog type.
+ * HealthData maps to DailyLogRecord (Firestore document shape).
  */
-export type HealthData = DailyLog;
+export type HealthData = DailyLogRecord;
+
+const COLLECTION = 'dailyLogs';
 
 /**
- * Simulates fetching historical health data from a backend.
- * In a real application, this would make an API call to a backend
- * which in turn queries the BigQuery database.
- * @returns A promise that resolves to an array of daily logs.
+ * Fetches historical daily logs for a user. If userId is omitted,
+ * returns recent logs across users (limited).
  */
-export const getHistoricalData = async (): Promise<HealthData[]> => {
-  console.log('Fetching historical data from backend...');
-  // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
-  // In a real app, you would fetch from an API endpoint:
-  // try {
-  //   const response = await fetch('/api/v1/health-logs');
-  //   if (!response.ok) {
-  //     throw new Error('Network response was not ok');
-  //   }
-  //   const data = await response.json();
-  //   return data;
-  // } catch (error) {
-  //   console.error("Failed to fetch health data:", error);
-  //   return []; // Return empty array on error
-  // }
+export const getHistoricalData = async (userId?: string, limitResults = 100): Promise<HealthData[]> => {
+  try {
+    const colRef = collection(db, COLLECTION);
+    let q;
+    if (userId) {
+      q = query(colRef, where('userId', '==', userId), orderBy('date', 'desc'), limit(limitResults));
+    } else {
+      q = query(colRef, orderBy('date', 'desc'), limit(limitResults));
+    }
+    const snapshot = await getDocs(q);
+    const results: HealthData[] = [];
+    snapshot.forEach(docSnap => {
+      const data = docSnap.data() as any;
+      // Convert Firestore Timestamp to ISO string if present
+      if (data.date && data.date.toDate) {
+        data.date = data.date.toISOString();
+      }
+      results.push({ ...(data as HealthData), id: docSnap.id });
+    });
+    return results;
+  } catch (error) {
+    console.error('Failed to fetch historical data:', error);
+    return [];
+  }
+};
 
-  console.log('Data fetched successfully (using dummy data).');
-  // Start with no data to fulfill user request.
-  return [];
+export const saveDailyLog = async (log: Partial<DailyLogRecord>): Promise<string | null> => {
+  try {
+    const colRef = collection(db, COLLECTION);
+    const docRef = await addDoc(colRef, log);
+    return docRef.id;
+  } catch (error) {
+    console.error('Failed to save daily log:', error);
+    return null;
+  }
+};
+
+/**
+ * Saves a daily log and automatically attaches the currently-signed-in user's uid (if available).
+ */
+export const saveDailyLogForCurrentUser = async (log: Partial<DailyLogRecord>): Promise<string | null> => {
+  try {
+    const uid = auth?.currentUser?.uid;
+    const payload = { ...log, ...(uid ? { userId: uid } : {}) };
+    return await saveDailyLog(payload as Partial<DailyLogRecord>);
+  } catch (error) {
+    console.error('Failed to save daily log for current user:', error);
+    return null;
+  }
+};
+
+export const getDailyLogById = async (id: string): Promise<HealthData | null> => {
+  try {
+    const docRef = doc(db, COLLECTION, id);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return null;
+    const data = snap.data() as any;
+    if (data.date && data.date.toDate) data.date = data.date.toISOString();
+    return { ...(data as HealthData), id: snap.id };
+  } catch (error) {
+    console.error('Failed to get daily log by id:', error);
+    return null;
+  }
 };
